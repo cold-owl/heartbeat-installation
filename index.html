@@ -1,0 +1,433 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PULSE — Living Aura</title>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    background: #080910;
+    color: #f4f2ff;
+    font-family: Inter, "Segoe UI", sans-serif;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+}
+
+#background {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.interface {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    pointer-events: none;
+}
+
+.brand {
+    position: absolute;
+    top: 42px;
+    left: 55px;
+    font-size: 12px;
+    letter-spacing: 5px;
+    color: #a9a5c4;
+}
+
+.connection {
+    position: absolute;
+    top: 42px;
+    right: 55px;
+    font-size: 11px;
+    letter-spacing: 2px;
+    color: #77798c;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #555;
+}
+
+.dot.connected {
+    background: #8ce6c0;
+    box-shadow: 0 0 12px #8ce6c0;
+}
+
+.orb-container {
+    position: absolute;
+    width: min(65vw, 65vh, 620px);
+    aspect-ratio: 1;
+    left: 50%;
+    top: 43%;
+    transform: translate(-50%, -50%);
+}
+
+#orb {
+    width: 100%;
+    height: 100%;
+}
+
+.bpm-area {
+    position: absolute;
+    top: 72%;
+    text-align: center;
+}
+
+.bpm {
+    font-size: clamp(65px, 9vw, 105px);
+    font-weight: 300;
+    letter-spacing: -7px;
+    color: #f5f2ff;
+    line-height: 1;
+    text-shadow: 0 0 35px rgba(164, 151, 255, .2);
+    font-variant-numeric: tabular-nums;
+}
+
+.bpm-label {
+    margin-top: 15px;
+    font-size: 11px;
+    letter-spacing: 5px;
+    color: #88869f;
+}
+
+.footer {
+    position: absolute;
+    bottom: 35px;
+    font-size: 10px;
+    letter-spacing: 4px;
+    color: #55596d;
+}
+
+@media (max-height: 650px) {
+    .orb-container {
+        width: min(48vw, 52vh, 450px);
+    }
+
+    .bpm {
+        font-size: 58px;
+    }
+
+    .bpm-area {
+        top: 72%;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="background"></canvas>
+
+<div class="interface">
+
+    <div class="brand">P U L S E</div>
+
+    <div class="connection">
+        <span class="dot" id="connectionDot"></span>
+        <span id="connectionText">CONNECTING</span>
+    </div>
+
+    <div class="orb-container">
+        <canvas id="orb"></canvas>
+    </div>
+
+    <div class="bpm-area">
+        <div class="bpm" id="bpm">--</div>
+        <div class="bpm-label">BEATS PER MINUTE</div>
+    </div>
+
+    <div class="footer">A MOMENT IN RHYTHM</div>
+
+</div>
+
+<script>
+const canvas = document.getElementById("orb");
+const ctx = canvas.getContext("2d");
+
+const bg = document.getElementById("background");
+const bgctx = bg.getContext("2d");
+
+const bpmDisplay = document.getElementById("bpm");
+const connectionDot = document.getElementById("connectionDot");
+const connectionText = document.getElementById("connectionText");
+
+let size = 0;
+let dpr = 1;
+
+let bpm = 0;
+let targetBpm = 0;
+
+let lastBeat = 0;
+let beatStrength = 0;
+
+let particles = [];
+
+const TAU = Math.PI * 2;
+
+function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const rect = canvas.getBoundingClientRect();
+    size = rect.width;
+
+    canvas.width = size * dpr;
+    canvas.height = size * dpr;
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    bg.width = innerWidth * dpr;
+    bg.height = innerHeight * dpr;
+
+    bgctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    particles = Array.from({length: 110}, () => ({
+        angle: Math.random() * TAU,
+        distance: .35 + Math.random() * .7,
+        speed: (Math.random() - .5) * .0003,
+        radius: .5 + Math.random() * 1.5,
+        opacity: .1 + Math.random() * .35
+    }));
+}
+
+window.addEventListener("resize", resize);
+resize();
+
+function receiveBeat() {
+    lastBeat = performance.now();
+    beatStrength = 1;
+}
+
+function connect() {
+    const socket = new WebSocket("ws://127.0.0.1:8765");
+
+    socket.onopen = () => {
+        connectionDot.classList.add("connected");
+        connectionText.textContent = "SENSOR CONNECTED";
+    };
+
+    socket.onclose = () => {
+        connectionDot.classList.remove("connected");
+        connectionText.textContent = "RECONNECTING";
+
+        setTimeout(connect, 1500);
+    };
+
+    socket.onerror = () => socket.close();
+
+    socket.onmessage = (event) => {
+        const parts = event.data.trim().split(",");
+
+        if (parts[0] === "BPM") {
+            const value = Number(parts[1]);
+
+            if (Number.isFinite(value) && value >= 35 && value <= 220) {
+                targetBpm = value;
+                bpmDisplay.textContent = Math.round(value);
+            }
+        }
+
+        if (parts[0] === "BEAT") {
+            receiveBeat();
+        }
+    };
+}
+
+connect();
+
+function drawBackground(time) {
+    const w = innerWidth;
+    const h = innerHeight;
+
+    bgctx.clearRect(0, 0, w, h);
+
+    const gradient = bgctx.createRadialGradient(
+        w / 2, h * .44, 0,
+        w / 2, h * .44, Math.max(w, h) * .7
+    );
+
+    gradient.addColorStop(0, "#17162a");
+    gradient.addColorStop(.5, "#0c101c");
+    gradient.addColorStop(1, "#080910");
+
+    bgctx.fillStyle = gradient;
+    bgctx.fillRect(0, 0, w, h);
+
+    particles.forEach(p => {
+        p.angle += p.speed * 16;
+
+        const x = w / 2 + Math.cos(p.angle) * w * p.distance * .5;
+        const y = h * .43 + Math.sin(p.angle) * h * p.distance * .42;
+
+        bgctx.beginPath();
+        bgctx.arc(x, y, p.radius, 0, TAU);
+
+        bgctx.fillStyle = `rgba(161, 164, 226, ${p.opacity})`;
+        bgctx.fill();
+    });
+}
+
+function drawOrb(time) {
+    const w = size;
+    const h = size;
+
+    const cx = w / 2;
+    const cy = h / 2;
+
+    const base = size * .275;
+
+    ctx.clearRect(0, 0, w, h);
+
+    bpm += (targetBpm - bpm) * .04;
+
+    const elapsed = time - lastBeat;
+
+    const pulse = lastBeat
+        ? Math.exp(-elapsed / 380)
+        : 0;
+
+    beatStrength = Math.max(0, beatStrength - .018);
+
+    const energy = Math.max(pulse, beatStrength);
+
+    const breathing = Math.sin(time * .001) * .012;
+
+    const radius = base * (1 + breathing + energy * .055);
+
+    // Atmospheric outer glow
+
+    const halo = ctx.createRadialGradient(
+        cx, cy, base * .15,
+        cx, cy, base * 2.5
+    );
+
+    halo.addColorStop(0, `rgba(136, 117, 255, ${.12 + energy * .15})`);
+    halo.addColorStop(.35, `rgba(75, 180, 220, ${.09 + energy * .1})`);
+    halo.addColorStop(.65, "rgba(155, 100, 230, .035)");
+    halo.addColorStop(1, "rgba(0,0,0,0)");
+
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, w, h);
+
+    // Expanding beat ripples
+
+    if (energy > .025) {
+        for (let i = 0; i < 3; i++) {
+            const phase = (elapsed / 1200 + i / 3) % 1;
+            const ringRadius = base * (1.2 + phase);
+
+            ctx.beginPath();
+            ctx.arc(cx, cy, ringRadius, 0, TAU);
+
+            ctx.strokeStyle = `rgba(145, 177, 255, ${(1 - phase) * energy * .16})`;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+        }
+    }
+
+    // Main luminous orb
+
+    ctx.save();
+
+    ctx.translate(cx, cy);
+    ctx.scale(radius / base, radius / base);
+
+    const orbGradient = ctx.createRadialGradient(
+        -base * .35, -base * .4, base * .02,
+        0, 0, base * 1.1
+    );
+
+    orbGradient.addColorStop(0, "#d0d0ff");
+    orbGradient.addColorStop(.17, "#8cbde9");
+    orbGradient.addColorStop(.4, "#6675c5");
+    orbGradient.addColorStop(.68, "#383c83");
+    orbGradient.addColorStop(.88, "#1b2048");
+    orbGradient.addColorStop(1, "#101327");
+
+    ctx.shadowBlur = 45 + energy * 65;
+    ctx.shadowColor = `rgba(134, 145, 255, ${.5 + energy * .4})`;
+
+    ctx.beginPath();
+    ctx.arc(0, 0, base, 0, TAU);
+    ctx.fillStyle = orbGradient;
+    ctx.fill();
+
+    ctx.shadowBlur = 0;
+
+    // Flowing inner light
+
+    ctx.globalCompositeOperation = "screen";
+
+    for (let i = 0; i < 6; i++) {
+        const angle = time * .00015 * (i % 2 ? 1 : -1) + i * 1.05;
+
+        const x = Math.cos(angle) * base * .24;
+        const y = Math.sin(angle * 1.2) * base * .22;
+
+        const light = ctx.createRadialGradient(
+            x, y, 1,
+            x, y, base * .65
+        );
+
+        light.addColorStop(0, i % 2
+            ? "rgba(120, 225, 240, .22)"
+            : "rgba(176, 130, 255, .2)");
+
+        light.addColorStop(1, "rgba(0,0,0,0)");
+
+        ctx.fillStyle = light;
+        ctx.fillRect(-base, -base, base * 2, base * 2);
+    }
+
+    // Subtle luminous edge
+
+    ctx.beginPath();
+    ctx.arc(0, 0, base * .99, 0, TAU);
+
+    ctx.strokeStyle = `rgba(205, 205, 255, ${.17 + energy * .2})`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.restore();
+}
+
+function animate(time) {
+    drawBackground(time);
+    drawOrb(time);
+
+    requestAnimationFrame(animate);
+}
+
+requestAnimationFrame(animate);
+
+document.addEventListener("keydown", e => {
+    if (e.key.toLowerCase() === "f") {
+        if (!document.fullscreenElement) {
+            document.documentElement.requestFullscreen();
+        } else {
+            document.exitFullscreen();
+        }
+    }
+});
+</script>
+
+</body>
+</html>

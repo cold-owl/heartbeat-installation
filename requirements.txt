@@ -1,0 +1,8 @@
+@'
+numpy
+sounddevice
+pyserial
+websockets
+pygame
+platformio
+'@ | Set-Content requirements.txt

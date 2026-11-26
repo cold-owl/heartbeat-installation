@@ -1,0 +1,30 @@
+@'
+# Python virtual environments
+audio_env/
+venv/
+.venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# PlatformIO generated files
+.pio/
+.piolibdeps/
+
+# IDE files
+.vscode/
+.idea/
+
+# Logs
+*.log
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# OS files
+.DS_Store
+Thumbs.db
+'@ | Set-Content .gitignore
